@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b3640">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Smart Parking</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #e8edf1; --ink: #1f2a33; --muted: #5d6b77; --card: #ffffff; --line: #c8d2da;
+    --asphalt: #2b3640; --paint: #f4f6f8;
+    --free: #1f9d6b; --taken: #d6452d; --ev: #0f8fb0; --stack: #8a6bd1; --accent: #0f7d98;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151b21; --ink: #e8edf1; --muted: #93a1ad; --card: #1d252c; --line: #34414c;
+            --asphalt: #222b33; --paint: #dfe5ea; --accent: #35b4d3; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: system-ui, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif; font-size: 16px; }
+  .app { max-width: 640px; margin: 0 auto; min-height: 100vh; }
+  .top { position: sticky; top: 0; z-index: 4; background: var(--bg); display: flex; align-items: center;
+         justify-content: space-between; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+  .top h1 { margin: 0; font-size: 1.25rem; }
+  .chip { display: flex; align-items: center; gap: 8px; font-size: .85rem; padding: 6px 12px;
+          border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--free); animation: pulse 1.6s infinite; }
+  .dot.err { background: var(--taken); } .dot.demo { background: var(--stack); }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(31,157,107,.6); } 70%,100% { box-shadow: 0 0 0 9px rgba(31,157,107,0); } }
+  main { padding: 4px 16px 100px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 10px; font-size: 1rem; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Home banner */
+  .banner { background: var(--asphalt); color: var(--paint); border-radius: 18px; padding: 18px; margin-bottom: 12px; }
+  .banner.full { box-shadow: inset 0 0 0 3px var(--taken); }
+  .banner .big { font-size: 3.2rem; font-weight: 800; line-height: 1; }
+  .banner .sub { font-size: 1rem; margin-left: 8px; opacity: .85; }
+  .banner .fullTxt { font-size: 1.7rem; font-weight: 800; }
+  .strip { display: flex; gap: 4px; margin-top: 14px; }
+  .strip i { flex: 1; height: 10px; border-radius: 3px; background: var(--free); }
+  .strip i.t { background: var(--taken); }
+  .rate-pill { display: inline-block; margin-top: 12px; padding: 6px 12px; border-radius: 999px;
+               background: rgba(244,246,248,.14); font-weight: 700; }
+
+  .needs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .need { border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 14px;
+          padding: 12px 6px; min-height: 64px; font-size: .95rem; font-weight: 600; cursor: pointer;
+          display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .need svg { width: 24px; height: 24px; fill: currentColor; }
+  .need.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+  .pickcard { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--free) 15%, var(--card)); }
+  .pickcard b { font-size: 1.3rem; display: block; }
+  .pickcard.none { background: color-mix(in srgb, var(--taken) 14%, var(--card)); }
+
+  .lot { background: var(--asphalt); border-radius: 18px; padding: 14px; margin-bottom: 12px; }
+  .zone + .zone { margin-top: 14px; padding-top: 14px; border-top: 3px dashed rgba(244,246,248,.35); }
+  .zone h3 { margin: 0 0 10px; font-size: .92rem; font-weight: 600; color: var(--paint); display: flex; justify-content: space-between; }
+  .bays { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .bay { aspect-ratio: 3 / 4; border-radius: 8px; border: 3px solid var(--paint); color: var(--paint); background: transparent;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+         font-size: .78rem; font-weight: 700; cursor: pointer; padding: 2px; font-family: inherit; }
+  .bay svg { width: 40%; height: auto; fill: currentColor; }
+  .bay small { font-size: .68rem; font-weight: 600; }
+  .bay.free { background: rgba(31,157,107,.3); }
+  .bay.taken { background: var(--taken); border-color: var(--taken); color: #fff; }
+  .zone.ev .bay { border-color: var(--ev); } .zone.stack .bay { border-color: var(--stack); }
+  .zone.ev .bay.taken, .zone.stack .bay.taken { border-color: var(--taken); }
+  .bay.pick { outline: 4px solid #f0b429; outline-offset: 2px; animation: blink 1.4s ease-in-out infinite; }
+  @keyframes blink { 50% { outline-color: transparent; } }
+
+  .lcd { background: #8fb34a; color: #1d2a0c; border: 6px solid #3a4a22; border-radius: 10px; padding: 10px 14px;
+         font: 700 1.05rem/1.5 "Courier New", monospace; white-space: pre; margin-bottom: 12px; overflow-x: auto; }
+
+  /* Fees */
+  .ratebig { font-size: 3rem; font-weight: 800; color: var(--accent); line-height: 1; }
+  .ratebig small { font-size: 1rem; color: var(--muted); font-weight: 600; margin-left: 6px; }
+  .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 12px 0; }
+  .stepper button { width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--line); background: var(--card);
+                    color: var(--ink); font-size: 1.8rem; cursor: pointer; }
+  .stepper .hv { font-size: 2.4rem; font-weight: 800; min-width: 80px; text-align: center; }
+  .chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chips button { padding: 10px 16px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line);
+                  background: var(--card); color: var(--ink); font-weight: 600; cursor: pointer; }
+  .chips button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .result { margin-top: 14px; padding: 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 14%, var(--card));
+            display: flex; justify-content: space-between; align-items: center; }
+  .result b { font-size: 1.9rem; }
+  .rowitem { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0;
+             border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .rowitem:last-child { border-bottom: 0; }
+  .rowitem .r { text-align: right; font-weight: 700; }
+  .tag { display: inline-block; min-width: 38px; text-align: center; padding: 3px 8px; border-radius: 8px; font-weight: 800; background: var(--taken); color: #fff; margin-right: 8px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .tile b { display: block; font-size: 1.5rem; } .tile span { font-size: .78rem; color: var(--muted); }
+  .spark { width: 100%; height: 70px; display: block; background: color-mix(in srgb, var(--accent) 6%, var(--card)); border-radius: 8px; }
+
+  /* Settings */
+  label.f { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 6px; }
+  input[type=text], input[type=number], input[type=password] { width: 100%; padding: 12px; border-radius: 10px; font-size: 1rem;
+      border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: inherit; }
+  .btn { padding: 13px 18px; min-height: 48px; border-radius: 12px; border: 0; background: var(--accent); color: #fff;
+         font-size: 1rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .btn.alt { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn.block { width: 100%; }
+  .row { display: flex; gap: 8px; margin-top: 10px; } .row > * { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .seg button { flex: 1; padding: 12px; border: 0; background: var(--card); color: var(--ink); font-size: 1rem; cursor: pointer; font-family: inherit; }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .switch input { width: 24px; height: 24px; }
+
+  /* Bottom tabs + sheet + toast */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--card); border-top: 1px solid var(--line);
+          display: flex; max-width: 640px; margin: 0 auto; padding-bottom: env(safe-area-inset-bottom); }
+  .tabs button { flex: 1; background: none; border: 0; color: var(--muted); padding: 9px 4px 8px; min-height: 58px; font-size: .75rem;
+                 display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; font-family: inherit; }
+  .tabs button.on { color: var(--accent); font-weight: 700; }
+  .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 8; }
+  .backdrop.on { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; background: var(--card);
+           border-radius: 22px 22px 0 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom)); z-index: 9;
+           transform: translateY(105%); transition: transform .25s; }
+  .sheet.on { transform: none; }
+  .sheet h2 { margin: 0 0 4px; font-size: 1.5rem; }
+  .kv { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 1.05rem; }
+  .kv b { font-size: 1.25rem; }
+  .toast { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0;
+           background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 12px; z-index: 10; max-width: 90%;
+           transition: opacity .2s, transform .2s; pointer-events: none; text-align: center; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><h1 id="title"></h1><div class="chip"><span class="dot" id="dot"></span><span id="chipText"></span></div></div>
+  <main id="view"></main>
+  <nav class="tabs" id="tabs"></nav>
+</div>
+<div class="backdrop" id="backdrop" data-act="close"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- helpers ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const free = a => a.filter(v => !v).length;
+
+/* ---------- translations ---------- */
+const T = {
+  en: {
+    appName: 'Smart Parking', tHome: 'Home', tFees: 'Fees', tToday: 'Today', tSet: 'Settings',
+    freeOf: 'free of {c} spaces', full: 'Parking is full', parking: 'What are you parking?',
+    car: 'Car', ev: 'EV', stack: 'Stack',
+    zNormal: 'Normal parking', zEv: 'EV charging', zStack: 'Stack parking',
+    goTo: 'Go to {s}', bestFree: 'Best free space for you', noneHere: 'No free space in this zone right now.',
+    tryOther: 'Free elsewhere: {x}', freeWord: 'Free', takenWord: 'Taken', perHour: 'per hour',
+    roundUp: 'Part of an hour counts as a full hour.', calc: 'Fee calculator', hours: 'hours', youPay: 'You pay',
+    parkedNow: 'Parked now', noneParked: 'No cars are parked right now.', total: 'Total running',
+    parkedFor: 'Parked for', feeSoFar: 'Fee so far', payUpi: 'Pay {a} with UPI',
+    addUpi: 'Add your UPI ID in Settings to enable payment.',
+    earned: 'Earned today', served: 'Cars served', freeNow: 'Free now', occ: 'Occupied spaces over time',
+    recent: 'Recent sessions', nothing: 'Nothing yet.',
+    conn: 'Connection', addr: 'ESP32 address', connect: 'Connect', demo: 'Demo mode',
+    demoNote: 'Demo runs time 60x faster so you can watch fees grow.',
+    lang: 'Language', alerts: 'Alerts', alertsOn: 'Beep when a space frees up or the lot fills',
+    upi: 'UPI ID for payments', admin: 'Change rate (admin)', rateLbl: 'Rate in ₹ per hour', pin: 'Admin PIN',
+    save: 'Save', resetDay: 'Reset today\u2019s totals',
+    live: 'Live', demoChip: 'Demo', offline: 'Offline', connecting: 'Connecting\u2026',
+    cantReach: 'Cannot reach the ESP32. Check the address and that you are on the same Wi-Fi.', goDemo: 'Try demo mode',
+    spaceFreed: 'A space just became free.', lotFull: 'The lot is now full.', rateOk: 'Rate updated.', badPin: 'Wrong PIN.',
+    doneOk: 'Done.', atEntry: 'Car at entry', atExit: 'Car at exit', close: 'Close',
+    install: 'Install as an app: open the browser menu and tap Add to Home Screen.', rateNow: 'Current rate', power: 'Power',
+    parkedCount: '{n} parked'
+  },
+  hi: {
+    appName: 'स्मार्ट पार्किंग', tHome: 'होम', tFees: 'शुल्क', tToday: 'आज', tSet: 'सेटिंग्स',
+    freeOf: '{c} जगहों में से खाली', full: 'पार्किंग फुल है', parking: 'आप क्या पार्क कर रहे हैं?',
+    car: 'कार', ev: 'EV', stack: 'स्टैक',
+    zNormal: 'सामान्य पार्किंग', zEv: 'EV चार्जिंग', zStack: 'स्टैक पार्किंग',
+    goTo: '{s} पर जाएँ', bestFree: 'आपके लिए सबसे अच्छी खाली जगह', noneHere: 'इस ज़ोन में अभी जगह खाली नहीं है।',
+    tryOther: 'दूसरी जगह खाली: {x}', freeWord: 'खाली', takenWord: 'भरी', perHour: 'प्रति घंटा',
+    roundUp: 'घंटे का हिस्सा भी पूरा घंटा गिना जाएगा।', calc: 'शुल्क कैलकुलेटर', hours: 'घंटे', youPay: 'आपको देना होगा',
+    parkedNow: 'अभी पार्क हैं', noneParked: 'अभी कोई गाड़ी पार्क नहीं है।', total: 'कुल चल रहा शुल्क',
+    parkedFor: 'पार्क का समय', feeSoFar: 'अब तक का शुल्क', payUpi: 'UPI से {a} भरें',
+    addUpi: 'भुगतान के लिए सेटिंग्स में UPI आईडी जोड़ें।',
+    earned: 'आज की कमाई', served: 'गाड़ियाँ आईं', freeNow: 'अभी खाली', occ: 'समय के साथ भरी जगहें',
+    recent: 'हाल की पार्किंग', nothing: 'अभी कुछ नहीं।',
+    conn: 'कनेक्शन', addr: 'ESP32 का पता', connect: 'कनेक्ट करें', demo: 'डेमो मोड',
+    demoNote: 'डेमो में समय 60 गुना तेज़ चलता है ताकि शुल्क बढ़ता दिखे।',
+    lang: 'भाषा', alerts: 'अलर्ट', alertsOn: 'जगह खाली होने या पार्किंग फुल होने पर बीप',
+    upi: 'भुगतान के लिए UPI आईडी', admin: 'रेट बदलें (एडमिन)', rateLbl: 'रेट (₹ प्रति घंटा)', pin: 'एडमिन पिन',
+    save: 'सेव करें', resetDay: 'आज के आँकड़े रीसेट करें',
+    live: 'लाइव', demoChip: 'डेमो', offline: 'ऑफ़लाइन', connecting: 'कनेक्ट हो रहा है…',
+    cantReach: 'ESP32 से कनेक्ट नहीं हो पाया। पता जाँचें और एक ही Wi-Fi पर रहें।', goDemo: 'डेमो मोड आज़माएँ',
+    spaceFreed: 'एक जगह अभी खाली हुई।', lotFull: 'पार्किंग अब फुल है।', rateOk: 'रेट अपडेट हो गया।', badPin: 'गलत पिन।',
+    doneOk: 'हो गया।', atEntry: 'प्रवेश पर गाड़ी', atExit: 'निकास पर गाड़ी', close: 'बंद करें',
+    install: 'ऐप की तरह इंस्टॉल करें: ब्राउज़र मेनू में "होम स्क्रीन पर जोड़ें" दबाएँ।', rateNow: 'मौजूदा रेट', power: 'बिजली',
+    parkedCount: '{n} पार्क'
+  }
+};
+const t = (k, v) => {
+  let s = (T[S.lang] && T[S.lang][k]) || T.en[k] || k;
+  if (v) for (const x in v) s = s.replace('{' + x + '}', v[x]);
+  return s;
+};
+
+/* ---------- icons ---------- */
+const CAR = '<svg viewBox="0 0 24 24"><path d="M5 11l1.6-4.6A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.4L19 11a2 2 0 0 1 1.5 2v4a1 1 0 0 1-1 1H18a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-4A2 2 0 0 1 5 11zm3.1-4l-1.2 3.5h10.2L15.9 7H8.1zM7 14.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm10 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>';
+const BOLT = '<svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>';
+const STACKI = '<svg viewBox="0 0 24 24"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3zm-7.5 8L12 14.8 19.5 11 21 11.8l-9 4.5-9-4.5L4.5 11zm0 4L12 18.8 19.5 15l1.5.8-9 4.5-9-4.5L4.5 15z"/></svg>';
+const TABS = [
+  { k: 'home', l: 'tHome', i: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>' },
+  { k: 'fees', l: 'tFees', i: '<path d="M6 4h12M6 9h12M9 4c6 0 6 9-1 9H6l8 7"/>' },
+  { k: 'today', l: 'tToday', i: '<path d="M4 20v-8M10 20V4M16 20v-6M22 20H2"/>' },
+  { k: 'set', l: 'tSet', i: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>' }
+];
+const ZONES = [
+  { k: 'normal', p: 'N',  lab: 'zNormal', need: 'car',   icon: CAR },
+  { k: 'ev',     p: 'EV', lab: 'zEv',     need: 'ev',    icon: BOLT },
+  { k: 'stack',  p: 'S',  lab: 'zStack',  need: 'stack', icon: STACKI }
+];
+
+/* ---------- state ---------- */
+const blank = () => ({
+  normal: [0,0,0,0], ev: [0,0], stack: [0,0],
+  age: { normal: [0,0,0,0], ev: [0,0], stack: [0,0] },
+  rate: 10, earned: 0, served: 0, log: [], entry: 0, exit: 0, battery: null, power: 'Adapter'
+});
+const S = {
+  tab: 'home', need: 'normal', sel: null, hours: 2,
+  lang: store.get('lang', 'en'), ip: store.get('ip', ''), upi: store.get('upi', ''), alerts: store.get('alerts', '1') === '1',
+  data: blank(), polledAt: Date.now(), speed: 1, conn: 'connecting', mode: 'demo', base: '', fails: 0, loaded: false, hist: []
+};
+let pollTimer = null;
+
+/* ---------- fee logic: Rs per started hour, minimum one hour ---------- */
+const feeFor = sec => Math.max(1, Math.ceil(sec / 3600)) * S.data.rate;
+const money = n => '₹' + n;
+const fmtDur = s => {
+  s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), c = s % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m ${String(c).padStart(2, '0')}s` : `${c}s`;
+};
+const ageNow = (k, i) => S.data[k][i] ? S.data.age[k][i] + (Date.now() - S.polledAt) / 1000 * S.speed : 0;
+const totalFree = d => ZONES.reduce((a, z) => a + free(d[z.k]), 0);
+const capTotal = () => ZONES.reduce((a, z) => a + S.data[z.k].length, 0);
+const parkedList = () => {
+  const out = [];
+  ZONES.forEach(z => S.data[z.k].forEach((v, i) => { if (v) out.push({ k: z.k, i, name: z.p + (i + 1) }); }));
+  return out;
+};
+
+/* ---------- views ---------- */
+function homeView() {
+  const d = S.data, tot = totalFree(d), cap = capTotal();
+  const strip = ZONES.map(z => d[z.k].map(v => `<i class="${v ? 't' : ''}"></i>`).join('')).join('');
+  const zn = ZONES.find(z => z.k === S.need), fi = d[S.need].findIndex(v => !v);
+  let pick;
+  if (fi >= 0) {
+    pick = `<div class="pickcard"><span class="muted">${t('bestFree')}</span><b>${t('goTo', { s: zn.p + (fi + 1) })}</b></div>`;
+  } else {
+    const others = ZONES.filter(z => z.k !== S.need && free(d[z.k]) > 0).map(z => `${t(z.lab)} (${free(d[z.k])})`).join(', ');
+    pick = `<div class="pickcard none"><b>${t('noneHere')}</b>${others ? `<span class="muted">${t('tryOther', { x: esc(others) })}</span>` : ''}</div>`;
+  }
+  const err = S.conn === 'err'
+    ? `<div class="card"><b>${t('cantReach')}</b><div class="row"><button class="btn alt" data-act="demo">${t('goDemo')}</button></div></div>` : '';
+  const lcd = `Normal: ${free(d.normal)}/${d.normal.length}\nEV: ${free(d.ev)}/${d.ev.length}  Stack: ${free(d.stack)}/${d.stack.length}`;
+  const map = ZONES.map(z => `
+    <div class="zone ${z.k}">
+      <h3><span>${t(z.lab)}</span><span>${free(d[z.k])}/${d[z.k].length}</span></h3>
+      <div class="bays">${d[z.k].map((v, i) => `
+        <button class="bay ${v ? 'taken' : 'free'} ${(!v && z.k === S.need && i === fi) ? 'pick' : ''}" data-slot="${z.k}:${i}"
+                aria-label="${z.p}${i + 1} ${v ? t('takenWord') : t('freeWord')}">
+          ${z.icon}<span>${z.p}${i + 1}</span>${v ? `<small class="num" data-live="age:${z.k}:${i}"></small>` : `<small>${t('freeWord')}</small>`}
+        </button>`).join('')}</div>
+    </div>`).join('');
+  return `${err}
+    <div class="banner ${tot === 0 ? 'full' : ''}">
+      ${tot === 0 ? `<div class="fullTxt">${t('full')}</div>` : `<span class="big num">${tot}</span><span class="sub">${t('freeOf', { c: cap })}</span>`}
+      <div class="strip">${strip}</div>
+      <span class="rate-pill">${money(d.rate)} ${t('perHour')}</span>
+    </div>
+    <div class="card"><h2>${t('parking')}</h2>
+      <div class="needs">${ZONES.map(z => `<button class="need ${S.need === z.k ? 'on' : ''}" data-act="need" data-v="${z.k}">${z.icon}${t(z.need)}</button>`).join('')}</div>
+      ${pick}
+    </div>
+    <div class="lot">${map}</div>
+    <div class="lcd">${lcd}</div>
+    <div class="card muted">${d.entry ? '● ' + t('atEntry') + '<br>' : ''}${d.exit ? '● ' + t('atExit') + '<br>' : ''}${t('power')}: ${esc(d.power)}${d.battery != null ? ' · ' + d.battery + '%' : ''}</div>`;
+}
+
+function feesView() {
+  const d = S.data, list = parkedList(), h = S.hours;
+  return `
+    <div class="card"><div class="muted">${t('rateNow')}</div>
+      <div class="ratebig num">${money(d.rate)}<small>${t('perHour')}</small></div>
+      <p class="muted" style="margin:8px 0 0">${t('roundUp')}</p></div>
+    <div class="card"><h2>${t('calc')}</h2>
+      <div class="stepper"><button data-act="hrs" data-v="-1" aria-label="-1">−</button>
+        <div class="hv num">${h}<div class="muted" style="font-size:.8rem;font-weight:500">${t('hours')}</div></div>
+        <button data-act="hrs" data-v="1" aria-label="+1">+</button></div>
+      <div class="chips">${[1, 2, 3, 5, 8].map(n => `<button class="${h === n ? 'on' : ''}" data-act="hrsSet" data-v="${n}">${n}h</button>`).join('')}</div>
+      <div class="result"><span>${t('youPay')}</span><b class="num">${money(h * d.rate)}</b></div></div>
+    <div class="card"><h2>${t('parkedNow')} <span class="muted">· ${t('parkedCount', { n: list.length })}</span></h2>
+      ${list.length ? list.map(p => `
+        <button class="rowitem" data-slot="${p.k}:${p.i}">
+          <span><span class="tag">${p.name}</span><span class="num muted" data-live="age:${p.k}:${p.i}"></span></span>
+          <span class="r num" data-live="fee:${p.k}:${p.i}"></span></button>`).join('')
+        + `<div class="rowitem" style="cursor:default"><b>${t('total')}</b><b class="r num" data-live-total></b></div>`
+        : `<p class="muted">${t('noneParked')}</p>`}</div>`;
+}
+
+function spark() {
+  const h = S.hist, cap = capTotal() || 1;
+  if (h.length < 2) return '';
+  const W = 300, H = 70, st = W / (h.length - 1);
+  const pts = h.map((v, i) => `${(i * st).toFixed(1)},${(H - 6 - (v / cap) * (H - 12)).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function todayView() {
+  const d = S.data;
+  return `
+    <div class="tiles">
+      <div class="tile"><b class="num" style="color:var(--free)">${money(d.earned)}</b><span>${t('earned')}</span></div>
+      <div class="tile"><b class="num">${d.served}</b><span>${t('served')}</span></div>
+      <div class="tile"><b class="num">${totalFree(d)}</b><span>${t('freeNow')}</span></div>
+    </div>
+    <div class="card"><h2>${t('occ')}</h2>${spark()}</div>
+    <div class="card"><h2>${t('recent')}</h2>
+      ${d.log.length ? d.log.map(l => `<div class="rowitem" style="cursor:default"><span><span class="tag" style="background:var(--accent)">${esc(l.s)}</span><span class="muted num">${fmtDur(l.m * 60)}</span></span><span class="r num">${money(l.f)}</span></div>`).join('')
+        : `<p class="muted">${t('nothing')}</p>`}</div>`;
+}
+
+function setView() {
+  return `
+    <div class="card"><h2>${t('conn')}</h2>
+      <label class="f" for="ipIn">${t('addr')}</label>
+      <input type="text" id="ipIn" value="${esc(S.ip)}" placeholder="192.168.1.50" inputmode="url" autocomplete="off">
+      <div class="row"><button class="btn" data-act="connect">${t('connect')}</button><button class="btn alt" data-act="demo">${t('demo')}</button></div>
+      <p class="muted">${t('demoNote')}</p></div>
+    <div class="card"><h2>${t('lang')}</h2>
+      <div class="seg"><button class="${S.lang === 'en' ? 'on' : ''}" data-act="lang" data-v="en">English</button>
+      <button class="${S.lang === 'hi' ? 'on' : ''}" data-act="lang" data-v="hi">हिंदी</button></div></div>
+    <div class="card"><h2>${t('alerts')}</h2>
+      <label class="switch"><span>${t('alertsOn')}</span><input type="checkbox" id="alertsIn" ${S.alerts ? 'checked' : ''}></label></div>
+    <div class="card"><h2>${t('upi')}</h2>
+      <input type="text" id="upiIn" value="${esc(S.upi)}" placeholder="name@upi" autocomplete="off" autocapitalize="off"></div>
+    <div class="card"><h2>${t('admin')}</h2>
+      <label class="f" for="rateIn">${t('rateLbl')}</label>
+      <input type="number" id="rateIn" value="${S.data.rate}" min="1" max="1000" inputmode="numeric">
+      <label class="f" for="pinIn">${t('pin')}</label>
+      <input type="password" id="pinIn" inputmode="numeric" autocomplete="off">
+      <div class="row"><button class="btn" data-act="saveRate">${t('save')}</button><button class="btn alt" data-act="resetDay">${t('resetDay')}</button></div></div>
+    <p class="muted" style="padding:0 4px">${t('install')}</p>`;
+}
+
+/* ---------- sheet (slot details) ---------- */
+function renderSheet() {
+  const sh = $('sheet'), bd = $('backdrop');
+  if (!S.sel) { sh.classList.remove('on'); bd.classList.remove('on'); return; }
+  const [k, i] = S.sel.split(':'), z = ZONES.find(x => x.k === k), tk = S.data[k][+i], name = z.p + (+i + 1);
+  sh.innerHTML = `<h2>${name} <span class="muted" style="font-size:1rem">${t(z.lab)}</span></h2>
+    ${tk ? `<div class="kv"><span>${t('parkedFor')}</span><b class="num" data-live="age:${k}:${i}"></b></div>
+            <div class="kv"><span>${t('feeSoFar')}</span><b class="num" data-live="fee:${k}:${i}"></b></div>
+            <p class="muted">${money(S.data.rate)} ${t('perHour')} · ${t('roundUp')}</p>
+            <button class="btn block" data-act="pay" data-v="${k}:${i}">${t('payUpi', { a: `<span class="num" data-live="fee:${k}:${i}"></span>` })}</button>`
+         : `<div class="kv"><span>${t('freeWord')}</span><b style="color:var(--free)">✓</b></div>
+            <p class="muted">${money(S.data.rate)} ${t('perHour')} · ${t('roundUp')}</p>`}
+    <div class="row"><button class="btn alt" data-act="close">${t('close')}</button></div>`;
+  sh.classList.add('on'); bd.classList.add('on');
+}
+
+/* ---------- render ---------- */
+function render() {
+  $('title').textContent = t('appName');
+  document.documentElement.lang = S.lang;
+  $('tabs').innerHTML = TABS.map(x => `<button class="${S.tab === x.k ? 'on' : ''}" data-tab="${x.k}"><svg viewBox="0 0 24 24">${x.i}</svg>${t(x.l)}</button>`).join('');
+  $('view').innerHTML = ({ home: homeView, fees: feesView, today: todayView, set: setView })[S.tab]();
+  renderSheet(); refreshLive(); setChip();
+}
+function setChip() {
+  const m = { live: ['live', t('live')], demo: ['demo', t('demoChip')], err: ['err', t('offline')], connecting: ['', t('connecting')] }[S.conn];
+  $('dot').className = 'dot ' + m[0]; $('chipText').textContent = m[1];
+}
+function refreshLive() {
+  document.querySelectorAll('[data-live]').forEach(el => {
+    const [kind, k, i] = el.dataset.live.split(':'), sec = ageNow(k, +i);
+    el.textContent = kind === 'age' ? fmtDur(sec) : money(feeFor(sec));
+  });
+  const tt = document.querySelector('[data-live-total]');
+  if (tt) tt.textContent = money(parkedList().reduce((a, p) => a + feeFor(ageNow(p.k, p.i)), 0));
+}
+
+/* ---------- data in ---------- */
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2800); }
+function beep() {
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+        o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = 0.08; o.start(); o.stop(a.currentTime + 0.18); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate(120); } catch (e) {}
+}
+function applyData(j, speed) {
+  const prev = totalFree(S.data), had = S.loaded;
+  const nd = Object.assign(blank(), j); nd.age = Object.assign(blank().age, j.age || {}); nd.log = j.log || [];
+  S.data = nd; S.polledAt = Date.now(); S.speed = speed; S.loaded = true;
+  const now = totalFree(nd);
+  if (had && S.alerts) {
+    if (prev === 0 && now > 0) { toast(t('spaceFreed')); beep(); }
+    else if (prev > 0 && now === 0) { toast(t('lotFull')); beep(); }
+  }
+  S.hist.push(capTotal() - now); if (S.hist.length > 90) S.hist.shift();
+  if (S.tab === 'set') { setChip(); renderSheet(); refreshLive(); } else render();
+}
+
+/* ---------- live (ESP32) ---------- */
+async function poll() {
+  try {
+    const c = new AbortController(), to = setTimeout(() => c.abort(), 2500);
+    const r = await fetch(S.base + '/status', { signal: c.signal, cache: 'no-store' });
+    clearTimeout(to);
+    const j = await r.json(); S.fails = 0; S.conn = 'live'; applyData(j, 1);
+  } catch (e) {
+    if (++S.fails >= 2 && S.conn !== 'err') { S.conn = 'err'; setChip(); if (S.tab === 'home') render(); }
+  }
+}
+function stopAll() { clearInterval(pollTimer); pollTimer = null; }
+function startLive(ip) {
+  stopAll(); S.mode = 'live'; S.ip = ip; store.set('ip', ip);
+  S.base = /^https?:\/\//.test(ip) ? ip.replace(/\/$/, '') : 'http://' + ip;
+  S.fails = 0; S.conn = 'connecting'; S.loaded = false; S.hist = []; S.data = blank(); render();
+  poll(); pollTimer = setInterval(poll, 1500);
+}
+
+/* ---------- demo (simulated, time runs 60x) ---------- */
+const DM = { start: { normal: [], ev: [], stack: [] } };
+function demoAges(d) {
+  const now = Date.now();
+  ZONES.forEach(z => d[z.k].forEach((v, i) => { d.age[z.k][i] = v ? (now - DM.start[z.k][i]) / 1000 * 60 : 0; }));
+}
+function startDemo() {
+  stopAll(); S.mode = 'demo'; S.conn = 'demo'; S.loaded = false; S.hist = [];
+  const d = blank(); d.power = 'Solar + battery'; d.battery = 78;
+  ZONES.forEach(z => { DM.start[z.k] = d[z.k].map(() => null); });
+  [['normal', 0, 95], ['normal', 2, 20], ['ev', 1, 140]].forEach(([k, i, m]) => { d[k][i] = 1; DM.start[k][i] = Date.now() - m * 1000; });
+  demoAges(d); applyData(d, 60);
+  pollTimer = setInterval(() => {
+    const d = S.data, now = Date.now(); d.entry = 0; d.exit = 0;
+    const z = ZONES[Math.floor(Math.random() * 3)], i = Math.floor(Math.random() * d[z.k].length);
+    if (Math.random() < 0.6) {
+      if (d[z.k][i]) {
+        const sec = (now - DM.start[z.k][i]) / 1000 * 60, fee = Math.max(1, Math.ceil(sec / 3600)) * d.rate;
+        d.earned += fee; d.served++; d.log = [{ s: z.p + (i + 1), m: Math.round(sec / 60), f: fee }].concat(d.log).slice(0, 10);
+        d[z.k][i] = 0; DM.start[z.k][i] = null; d.exit = 1;
+      } else { d[z.k][i] = 1; DM.start[z.k][i] = now; d.entry = 1; }
+    }
+    demoAges(d); applyData(d, 60);
+  }, 2500);
+}
+
+/* ---------- admin actions ---------- */
+async function adminCall(path) {
+  try {
+    const r = await fetch(S.base + path);
+    if (r.status === 403) return toast(t('badPin'));
+    if (!r.ok) return toast(t('cantReach'));
+    toast(t('rateOk')); poll();
+  } catch (e) { toast(t('cantReach')); }
+}
+function saveRate() {
+  const v = parseInt($('rateIn').value, 10), pin = $('pinIn').value;
+  if (!(v >= 1 && v <= 1000)) return;
+  if (S.mode === 'demo') { S.data.rate = v; toast(t('rateOk')); return; }
+  adminCall('/rate?value=' + v + '&pin=' + encodeURIComponent(pin));
+}
+function resetDay() {
+  if (S.mode === 'demo') { S.data.earned = 0; S.data.served = 0; S.data.log = []; toast(t('doneOk')); return; }
+  adminCall('/reset?pin=' + encodeURIComponent($('pinIn').value));
+}
+function payUpi(key) {
+  if (!S.upi) { toast(t('addUpi')); return; }
+  const [k, i] = key.split(':'), fee = feeFor(ageNow(k, +i)), z = ZONES.find(x => x.k === k);
+  location.href = 'upi://pay?pa=' + encodeURIComponent(S.upi) + '&pn=' + encodeURIComponent('Smart Parking') +
+                  '&am=' + fee + '&cu=INR&tn=' + encodeURIComponent('Parking ' + z.p + (+i + 1));
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act],[data-slot],[data-tab]');
+  if (!el) return;
+  if (el.dataset.tab) { S.tab = el.dataset.tab; S.sel = null; render(); window.scrollTo(0, 0); return; }
+  if (el.dataset.slot) { S.sel = el.dataset.slot; renderSheet(); refreshLive(); return; }
+  const v = el.dataset.v;
+  switch (el.dataset.act) {
+    case 'close': S.sel = null; renderSheet(); break;
+    case 'need': S.need = v; render(); break;
+    case 'hrs': S.hours = Math.min(48, Math.max(1, S.hours + parseInt(v, 10))); render(); break;
+    case 'hrsSet': S.hours = parseInt(v, 10); render(); break;
+    case 'connect': { const ip = $('ipIn').value.trim(); if (ip) startLive(ip); break; }
+    case 'demo': startDemo(); break;
+    case 'lang': S.lang = v; store.set('lang', v); render(); break;
+    case 'saveRate': saveRate(); break;
+    case 'resetDay': resetDay(); break;
+    case 'pay': payUpi(v); break;
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'upiIn') { S.upi = e.target.value.trim(); store.set('upi', S.upi); }
+  if (e.target.id === 'alertsIn') { S.alerts = e.target.checked; store.set('alerts', S.alerts ? '1' : '0'); if (S.alerts) beep(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel) { S.sel = null; renderSheet(); } });
+
+/* ---------- start ---------- */
+setInterval(refreshLive, 1000);
+render();
+if (S.ip) startLive(S.ip); else startDemo();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
